@@ -1,0 +1,51 @@
+# Keeps the end year in LICENSE current: "Copyright (c) 2022-<this year>".
+# Runs on Jan 1 and on every push to main. GitHub disables scheduled workflows
+# in public repos after 60 days without activity, so the push trigger catches
+# the new year on the first push if the Jan 1 run did not happen.
+name: Update LICENSE year
+
+on:
+  schedule:
+    - cron: "0 0 1 1 *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: license-year
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set end year
+        run: |
+          set -euo pipefail
+          year="$(date -u +%Y)"
+          start="$(grep -oE 'Copyright \(c\) [0-9]{4}' LICENSE | grep -oE '[0-9]{4}' | head -n1 || true)"
+          if [ -z "$start" ]; then
+            echo "No 'Copyright (c) YYYY' line in LICENSE" >&2
+            exit 1
+          fi
+          if [ "$start" -ge "$year" ]; then range="$start"; else range="$start-$year"; fi
+          sed -E -i "s/Copyright \(c\) [0-9]{4}(-[0-9]{4})?/Copyright (c) $range/" LICENSE
+          grep -E 'Copyright \(c\)' LICENSE
+
+      - name: Commit if changed
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- LICENSE; then
+            echo "LICENSE already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add LICENSE
+          git commit -m "Update LICENSE year to $(date -u +%Y)"
+          git push
